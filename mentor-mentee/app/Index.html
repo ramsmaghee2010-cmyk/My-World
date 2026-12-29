@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MentorTrack</title>
+<style>
+:root{--ink:#1b2a4a;--paper:#fff;--desk:#e9eef6;--rule:#c3cfe2;--red:#b3261e;--amber:#8a5a00;--green:#1e6b45}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;background:var(--paper);min-height:100vh;padding:28px 18px}
+h1{font:700 2rem/1.15 Georgia,serif;margin:0 0 4px}
+p{margin:4px 0}
+ul{list-style:none;padding:0;margin:24px 0 0;border-top:2px solid var(--ink)}
+li{display:grid;grid-template-columns:56px 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--rule)}
+li>b{border-right:2px solid var(--red);font:700 1.05rem Georgia,serif}
+.Red em{color:var(--red)}.Amber em{color:var(--amber)}.Green em{color:var(--green)}
+em{font-style:normal;font-weight:700}
+.week{display:flex;gap:4px;margin-top:8px}
+.week i{width:20px;height:20px;border:1px solid var(--rule)}
+.week i.on{background:var(--ink);border-color:var(--ink)}
+label{display:block;font-weight:600;margin:16px 0 4px}
+input,textarea{width:100%;font:inherit;color:inherit;padding:10px;border:0;border-bottom:2px solid var(--rule);background:#f7f9fc}
+button{margin-top:20px;min-height:48px;padding:0 24px;border:0;border-radius:4px;background:var(--ink);color:#fff;font:600 1rem system-ui,sans-serif;cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#msg{margin-top:12px;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<section id="board" hidden>
+<h1>Who needs a call today?</h1>
+<p>Each square is one of the last 7 days. Filled means an update arrived. Today is on the right.</p>
+<ul id="list"></ul>
+</section>
+<form id="form" hidden>
+<h1>Today's update</h1>
+<p id="who"></p>
+<label for="done">Work done</label><textarea id="done" required maxlength="300"></textarea>
+<label for="next">Next step</label><textarea id="next" maxlength="300"></textarea>
+<label for="blocker">Blocker (leave empty if none)</label><textarea id="blocker" maxlength="300"></textarea>
+<label for="proof">Proof link</label><input id="proof" type="url" placeholder="https://">
+<button>Send update</button>
+</form>
+<p id="msg" role="status"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const live = typeof google !== 'undefined' && google.script;
+const say = t => $('msg').textContent = t;
+const call = (name, ...args) => new Promise((ok, no) =>
+  google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
+const add = (parent, tag, text = '', cls = '') => {
+  const e = document.createElement(tag); e.textContent = text; e.className = cls; parent.append(e); return e;
+};
+const sample = [
+  { code: 'S01', status: 'Red', age: 5, days: [6, 5], note: 'Topic selected' },
+  { code: 'S02', status: 'Amber', age: 1, days: [4, 3, 1], note: 'Report draft (proof missing)' },
+  { code: 'S03', status: 'Amber', age: 2, days: [6, 4, 2], note: 'Testing in progress' },
+  { code: 'S04', status: 'Green', age: 0, days: [3, 2, 1, 0], note: 'Login page done' }
+];
+function draw(rows) {
+  const rank = { Red: 0, Amber: 1, Green: 2 };
+  $('board').hidden = false;
+  [...rows].sort((a, b) => rank[a.status] - rank[b.status]).forEach(s => {
+    const li = add($('list'), 'li', '', s.status);
+    add(li, 'b', s.code);
+    const box = add(li, 'div');
+    const line = add(box, 'p');
+    add(line, 'em', s.status);
+    line.append(s.age === null ? '' : s.age === 0 ? ', today' : ', ' + s.age + ' day(s) ago');
+    add(box, 'p', s.note);
+    const week = add(box, 'div', '', 'week');
+    week.setAttribute('role', 'img');
+    week.setAttribute('aria-label', 'Updates on ' + new Set(s.days.filter(d => d < 7)).size + ' of the last 7 days');
+    for (let d = 6; d >= 0; d--) add(week, 'i', '', s.days.includes(d) ? 'on' : '');
+  });
+}
+function student(token) {
+  $('form').hidden = false;
+  $('form').onsubmit = async e => {
+    e.preventDefault();
+    const u = {};
+    ['done', 'next', 'blocker', 'proof'].forEach(k => u[k] = $(k).value);
+    const button = e.target.querySelector('button');
+    button.disabled = true;
+    try {
+      if (live) await call('submitUpdate', token, u);
+      e.target.reset(); say(live ? 'Update sent.' : 'Demo only. Nothing was sent.');
+    } catch (err) { say(err.message); }
+    button.disabled = false;
+  };
+}
+if (live) {
+  google.script.url.getLocation(async loc => {
+    try {
+      if (loc.parameter.m) draw(await call('getBoard', loc.parameter.m));
+      else { const code = await call('whoAmI', loc.parameter.k || ''); student(loc.parameter.k); $('who').textContent = 'Student ' + code; }
+    } catch (err) { say(err.message); }
+  });
+} else if (location.hash === '#student') student(''); else draw(sample);
+addEventListener('hashchange', () => location.reload());
+</script>
+</body>
+</html>
